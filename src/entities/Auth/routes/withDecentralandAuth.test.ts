@@ -68,6 +68,30 @@ function signSceneRequestWithRecasedSignerKey() {
   })
 }
 
+/**
+ * Metadata declaring the explorer comms-handshake intent, in every spelling the default gate has to
+ * recognise. Each is signed as delivered, so the signature is valid and only the gate decides.
+ */
+const COMMS_HANDSHAKE_METADATA: Array<[string, Record<string, unknown>]> = [
+  [
+    'the canonical spelling',
+    { signer: 'dcl:explorer', intent: 'dcl:explorer:comms-handshake' },
+  ],
+  ['no signer', { intent: 'dcl:explorer:comms-handshake' }],
+  [
+    'a re-spelled key',
+    { signer: 'dcl:explorer', Intent: 'dcl:explorer:comms-handshake' },
+  ],
+  [
+    'a re-cased value',
+    { signer: 'dcl:explorer', intent: 'DCL:Explorer:Comms-Handshake' },
+  ],
+  [
+    'a padded value',
+    { signer: 'dcl:explorer', intent: ' dcl:explorer:comms-handshake ' },
+  ],
+]
+
 const PADDED_SCENE_SIGNERS: Array<[string, string]> = [
   ['a leading space', ' decentraland-kernel-scene'],
   ['a trailing space', 'decentraland-kernel-scene '],
@@ -289,6 +313,53 @@ describe(`withAuth`, () => {
     })
   })
 
+  describe.each(COMMS_HANDSHAKE_METADATA)(
+    'when the metadata declares the comms-handshake intent with %s',
+    (_case, metadata) => {
+      let logger: Logger
+      let request: Request
+
+      beforeEach(() => {
+        logger = new Logger({}, { disabled: true })
+        jest.spyOn(logger, 'error').mockImplementation(() => null)
+        request = signRequest(new Request('http://0.0.0.0/'), {
+          identity,
+          metadata,
+        })
+      })
+
+      afterEach(() => {
+        jest.restoreAllMocks()
+      })
+
+      it('should fail', async () => {
+        await expect(() => withAuth({ request, logger })).rejects.toThrow(
+          'Invalid intent'
+        )
+      })
+    }
+  )
+
+  describe('when the metadata declares another intent', () => {
+    let request: Request
+    let metadata: Record<string, unknown>
+
+    beforeEach(() => {
+      metadata = { signer: 'dcl:explorer', intent: 'dcl:explorer:other' }
+      request = signRequest(new Request('http://0.0.0.0/'), {
+        identity,
+        metadata,
+      })
+    })
+
+    it('should return auth data', async () => {
+      expect(await withAuth({ request })).toEqual({
+        address: IdentitySigner.toLowerCase(),
+        metadata,
+      })
+    })
+  })
+
   test(`should return auth data for signed request`, async () => {
     const request = signRequest(new Request('http://0.0.0.0/'), {
       identity,
@@ -374,6 +445,31 @@ describe(`withAuthOptional`, () => {
       expect(await withAuthOptional({ request, logger })).toBe(null)
     })
   })
+
+  describe.each(COMMS_HANDSHAKE_METADATA)(
+    'when the metadata declares the comms-handshake intent with %s',
+    (_case, metadata) => {
+      let logger: Logger
+      let request: Request
+
+      beforeEach(() => {
+        logger = new Logger({}, { disabled: true })
+        jest.spyOn(logger, 'error').mockImplementation(() => null)
+        request = signRequest(new Request('http://0.0.0.0/'), {
+          identity,
+          metadata,
+        })
+      })
+
+      afterEach(() => {
+        jest.restoreAllMocks()
+      })
+
+      it('should return null', async () => {
+        expect(await withAuthOptional({ request, logger })).toBe(null)
+      })
+    }
+  )
 
   test(`should return auth data for signed request`, async () => {
     const request = signRequest(new Request('http://0.0.0.0/'), {
