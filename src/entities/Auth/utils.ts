@@ -9,7 +9,34 @@ const SCENE_SIGNER = 'decentraland-kernel-scene'
 const isNotSceneSigner = rejectIfSigner(SCENE_SIGNER)
 
 /**
- * Refuses requests a scene runtime signed on a visiting player's behalf.
+ * The `intent` the explorer stamps on the auth chain it signs as part of the comms handshake. The
+ * auth helpers never read `intent`, and no deliberate caller of a signed-fetch route sends this
+ * value, so metadata declaring it is not a deliberate call and is refused alongside the scene signer.
+ */
+const EXPLORER_COMMS_HANDSHAKE_INTENT = 'dcl:explorer:comms-handshake'
+
+/**
+ * Whether the metadata declares the explorer comms-handshake intent.
+ *
+ * `some` over every entry rather than a direct lookup, and case-folded on key and value, for the same
+ * reason the signer gate stays `rejectIfSigner` rather than an exact comparison: a re-spelled `Intent`
+ * key or a re-cased value is still signed, so a gate — not the signature — is what must refuse it. A
+ * field present but not a string does not match.
+ */
+function carriesCommsHandshakeIntent(
+  authMetadata: Record<string, unknown>
+): boolean {
+  return Object.entries(authMetadata).some(
+    ([key, value]) =>
+      key.toLowerCase() === 'intent' &&
+      typeof value === 'string' &&
+      value.toLowerCase() === EXPLORER_COMMS_HANDSHAKE_INTENT
+  )
+}
+
+/**
+ * Refuses requests a scene runtime signed on a visiting player's behalf, and requests that carry the
+ * explorer's ambient comms-handshake intent.
  *
  * `rejectIfSigner` refuses a `signer` that is not already canonical rather than comparing it, which
  * covers what the signature cannot: a client signing `Decentraland-Kernel-Scene` itself produces a
@@ -21,14 +48,20 @@ const isNotSceneSigner = rejectIfSigner(SCENE_SIGNER)
  * so did not cover its casing; `'signer' in authMetadata` was then false and the check fell through.
  * Under 6.x those bytes are signed, so a rename no longer verifies.
  *
+ * The comms handshake is signed with the ordinary `dcl:explorer` signer, which the signer gate
+ * accepts, so the `intent` it carries is refused separately: it is not a signer the handlers act on
+ * but an ambient value no deliberate caller sends, and the auth helpers never read it.
+ *
  * @param authMetadata - Parsed `x-identity-metadata` contents, if any.
  * @returns `true` when the request may proceed.
- * @throws RequestError 400 when the signer is the scene runtime, or is not in canonical form.
+ * @throws RequestError 400 when the signer is the scene runtime, is not in canonical form, or the
+ *   metadata declares the explorer comms-handshake intent.
  */
 export function verifySigner(
   authMetadata: Record<string, unknown> | undefined
 ): boolean {
-  if (!isNotSceneSigner(authMetadata ?? {})) {
+  const metadata = authMetadata ?? {}
+  if (!isNotSceneSigner(metadata) || carriesCommsHandshakeIntent(metadata)) {
     throw new RequestError('Invalid signer', RequestError.BadRequest)
   }
   return true
